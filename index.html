@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kelly's Strategic Task Board</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: #FBFBF9;
+            color: #37352F;
+        }
+
+        .column-wrapper {
+            min-width: 360px;
+            max-width: 400px;
+            flex-shrink: 0;
+        }
+
+        /* 占位符处理：输入时立刻消失 */
+        [contenteditable]:empty:before {
+            content: attr(placeholder);
+            color: #d1d1cf;
+            pointer-events: none;
+            display: block;
+        }
+        [contenteditable]:focus:before {
+            content: '';
+        }
+        [contenteditable]:focus { outline: none; }
+
+        /* 区块卡片容器 */
+        .category-container {
+            background-color: #FFFFFF;
+            border: 1px solid rgba(15, 15, 15, 0.08);
+            border-radius: 12px;
+            padding: 18px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+            margin-bottom: 24px;
+        }
+
+        /* 子任务层级引导线与视觉区分 */
+        .subtask-list {
+            margin-left: 10px;
+            padding-left: 14px;
+            border-left: 1.5px solid rgba(55, 53, 47, 0.08);
+            margin-top: 6px;
+            background-color: rgba(247, 247, 245, 0.5);
+            border-radius: 0 0 0 8px;
+        }
+
+        .task-item {
+            padding: 10px 4px;
+            background: white;
+            transition: all 0.2s ease;
+        }
+        .task-item:hover { background-color: #F7F7F5; border-radius: 8px; }
+
+        /* 拖拽效果 */
+        .ghost-class { opacity: 0.1; background: #2383E2 !important; border: 1px dashed #2383E2; }
+        .drag-class { box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1); transform: scale(1.02); z-index: 100; background: white !important; }
+        .sub-ghost-class { opacity: 0.3; background: #e2e8f0 !important; }
+
+        /* 折叠展开图标 */
+        .expand-btn {
+            transition: transform 0.2s ease;
+            cursor: pointer;
+        }
+        .is-expanded .expand-btn { transform: rotate(90deg); }
+        .collapsible-content { display: none; }
+        .is-expanded .collapsible-content { display: block; }
+
+        /* 自定义复选框 */
+        .checkbox-custom {
+            width: 17px;
+            height: 17px;
+            border: 1.5px solid rgba(55, 53, 47, 0.2);
+            border-radius: 4px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.15s;
+        }
+        .checkbox-custom:hover { border-color: #2383E2; background-color: #F0F7FF; }
+
+        /* 莫兰迪配色主题 */
+        .theme-orange { background-color: #FDECC8; color: #D9730D; }
+        .theme-blue { background-color: #E7F3FF; color: #2383E2; }
+        .theme-green { background-color: #E2F6F0; color: #0F7B6C; }
+        .theme-yellow { background-color: #FFF9E3; color: #CB912F; }
+        .theme-red { background-color: #FFE2E2; color: #EB5757; }
+        .theme-pink { background-color: #F9F0F5; color: #AD1A72; }
+        .theme-purple { background-color: #F1F0F7; color: #6940A5; }
+
+        .custom-scroll::-webkit-scrollbar { width: 4px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: rgba(55, 53, 47, 0.1); border-radius: 10px; }
+
+        .category-header:hover .category-tools { opacity: 1; }
+        .category-tools { opacity: 0; transition: opacity 0.2s; }
+
+        /* 归档侧边栏 */
+        #archive-modal {
+            background-color: #FFFFFF;
+            box-shadow: -10px 0 30px rgba(0,0,0,0.05);
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .archive-item {
+            border-bottom: 1px solid rgba(15, 15, 15, 0.04);
+            transition: background 0.2s;
+        }
+        .archive-item:hover { background-color: #FBFBF9; }
+    </style>
+</head>
+<body class="p-6 md:p-10 h-screen overflow-hidden flex flex-col">
+
+    <!-- 顶栏 -->
+    <header class="flex items-center justify-between mb-10 flex-shrink-0 px-2">
+        <div class="flex items-center gap-4">
+            <div class="bg-[#37352F] w-10 h-10 flex items-center justify-center rounded-xl shadow-lg">
+                <i data-lucide="layout-grid" class="text-white w-5 h-5"></i>
+            </div>
+            <div>
+                <h1 id="main-title" contenteditable="true" placeholder="Kelly's Task Board" onblur="saveState()"
+                    class="text-xl font-bold tracking-tight text-[#37352F] outline-none">Kelly's Task Board</h1>
+                <p id="board-subtitle" contenteditable="true" placeholder="Workspace / Planning Center" onblur="saveState()"
+                   class="text-[11px] text-gray-400 font-bold uppercase tracking-widest outline-none">Workspace / Planning Center</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-2">
+            <div id="save-status" class="mr-4 text-[10px] font-black text-blue-500 bg-blue-50 px-3 py-1 rounded-full opacity-0 transition-opacity">
+                已同步云端
+            </div>
+
+            <!-- 功能按钮 -->
+            <button onclick="addNewColumn()" class="w-10 h-10 flex items-center justify-center rounded-xl hover:bg-white hover:shadow-sm border border-transparent hover:border-gray-100 transition-all text-[#37352F]" title="添加新板面">
+                <i data-lucide="columns" class="w-5 h-5"></i>
+            </button>
+
+            <button onclick="toggleArchive()" class="w-10 h-10 flex items-center justify-center rounded-xl hover:bg-white hover:shadow-sm border border-transparent hover:border-gray-100 transition-all text-[#37352F]" title="查看归档历史">
+                <i data-lucide="history" class="w-5 h-5"></i>
+            </button>
+
+            <button onclick="requestReset()" class="text-gray-300 hover:text-red-500 transition-colors p-1" title="重置看板数据">
+                <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- 看板主区域 -->
+    <main class="flex-grow overflow-x-auto custom-scroll flex gap-10 pb-6 px-2" id="board-container">
+        <!-- JS 动态注入内容 -->
+    </main>
+
+    <!-- 侧边归档面板 -->
+    <div id="archive-overlay" class="fixed inset-0 bg-black/5 backdrop-blur-[2px] hidden z-[60]" onclick="toggleArchive()"></div>
+    <div id="archive-modal" class="fixed top-0 right-0 h-full w-full max-w-sm z-[70] transform translate-x-full flex flex-col p-8 border-l border-gray-100">
+        <div class="flex items-center justify-between mb-8">
+            <div class="flex items-center gap-2">
+                <i data-lucide="check-circle-2" class="w-5 h-5 text-green-500"></i>
+                <h3 class="text-sm font-black uppercase tracking-widest text-[#37352F]">归档中心</h3>
+            </div>
+            <button onclick="toggleArchive()" class="text-gray-300 hover:text-gray-900"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <div id="archive-list" class="flex-grow overflow-y-auto custom-scroll space-y-2"></div>
+        <div class="mt-8 pt-6 border-t border-gray-50 text-[10px] text-gray-300 font-bold uppercase tracking-widest text-center">
+            Completed tasks are archived here
+        </div>
+    </div>
+
+    <!-- 任务录入弹窗 -->
+    <div id="task-modal" class="fixed inset-0 bg-[#37352F]/10 backdrop-blur-md hidden z-[100] flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-8 border border-gray-100">
+            <h3 class="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-6">新建任务条目</h3>
+            <div id="modal-input" contenteditable="true" placeholder="写点什么..."
+                 class="w-full text-2xl font-bold mb-8 outline-none border-b border-gray-100 pb-2"></div>
+            <div class="flex justify-end gap-4">
+                <button onclick="closeModal()" class="text-sm font-bold text-gray-400 hover:text-gray-600">取消</button>
+                <button onclick="saveTask()" class="px-6 py-3 bg-[#37352F] text-white rounded-xl hover:bg-black font-bold text-sm shadow-md transition-all">确认添加</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 自定义确认弹窗 -->
+    <div id="confirm-modal" class="fixed inset-0 bg-[#37352F]/20 backdrop-blur-sm hidden z-[150] flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-xs p-6 text-center">
+            <div class="w-12 h-12 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                <i data-lucide="alert-circle" class="w-6 h-6"></i>
+            </div>
+            <h3 id="confirm-title" class="text-base font-bold text-[#37352F] mb-2">确认操作</h3>
+            <p id="confirm-desc" class="text-xs text-gray-400 mb-6 leading-relaxed">确定要执行此操作吗？</p>
+            <div class="flex gap-3">
+                <button id="confirm-cancel" class="flex-1 py-2 text-xs font-bold text-gray-400 hover:bg-gray-50 rounded-lg transition-colors">取消</button>
+                <button id="confirm-ok" class="flex-1 py-2 text-xs font-bold text-white bg-red-500 hover:bg-red-600 rounded-lg shadow-sm shadow-red-100 transition-colors">确认</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 预设主题列表
+        const THEMES = [
+            { id: 'study', icon: 'book-open', color: 'orange', label: '学习' },
+            { id: 'build', icon: 'hammer', color: 'blue', label: 'Build' },
+            { id: 'misc', icon: 'coffee', color: 'green', label: '杂事' },
+            { id: 'idea', icon: 'zap', color: 'yellow', label: '灵感' },
+            { id: 'target', icon: 'target', color: 'red', label: '目标' },
+            { id: 'fitness', icon: 'heart', color: 'pink', label: '健康' },
+            { id: 'personal', icon: 'user', color: 'purple', label: '个人' }
+        ];
+
+        // 状态引擎
+        let state = JSON.parse(localStorage.getItem('kelly_v10_final')) || {
+            title: "Kelly's Task Board",
+            subtitle: "Workspace / Planning Center",
+            columns: [
+                { id: 'col1', title: 'Active', categories: [
+                    { id: 'cat1', themeIdx: 0, title: '学习', tasks: [] },
+                    { id: 'cat2', themeIdx: 1, title: 'Build', tasks: [] }
+                ]},
+                { id: 'col2', title: 'Waiting', categories: [
+                    { id: 'cat3', themeIdx: 2, title: '待办池', tasks: [] }
+                ]},
+                { id: 'col3', title: 'Long Term', categories: [
+                    { id: 'cat4', themeIdx: 4, title: '愿景目标', tasks: [] }
+                ]}
+            ],
+            archive: []
+        };
+
+        let currentCtx = null;
+
+        // 核心渲染
+        function initBoard() {
+            document.getElementById('main-title').innerText = state.title;
+            document.getElementById('board-subtitle').innerText = state.subtitle;
+            const container = document.getElementById('board-container');
+            container.innerHTML = '';
+
+            state.columns.forEach(col => {
+                const colDiv = document.createElement('div');
+                colDiv.className = 'column-wrapper flex flex-col h-full';
+                colDiv.innerHTML = `
+                    <div class="flex items-center justify-between mb-6 px-1">
+                        <div class="flex items-center gap-2">
+                            <span contenteditable="true" placeholder="列名" onblur="updateColumnTitle('${col.id}', this.innerText)"
+                                  class="font-black text-xs uppercase tracking-widest text-[#37352F] outline-none">${col.title}</span>
+                            <span class="text-[10px] font-bold text-gray-300">${countTasks(col)}</span>
+                        </div>
+                        <button onclick="requestRemoveColumn('${col.id}')" class="text-gray-200 hover:text-red-400 p-1"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+                    </div>
+                    <div class="flex-grow overflow-y-auto custom-scroll pr-2 category-list-area" data-col-id="${col.id}">
+                        ${col.categories.map(cat => {
+                            const theme = THEMES[cat.themeIdx || 0];
+                            return `
+                            <div class="category-container group/cat" data-id="${cat.id}">
+                                <div class="category-header flex items-center justify-between mb-4">
+                                    <div class="flex items-center gap-3">
+                                        <div onclick="cycleTheme('${col.id}', '${cat.id}')"
+                                             class="w-7 h-7 rounded-md theme-${theme.color} flex items-center justify-center cursor-pointer shadow-sm transition-transform active:scale-90">
+                                            <i data-lucide="${theme.icon}" class="w-4 h-4"></i>
+                                        </div>
+                                        <span contenteditable="true" placeholder="区块名称" onblur="updateCatTitle('${col.id}', '${cat.id}', this.innerText)"
+                                              class="text-[11px] font-bold uppercase tracking-widest text-[#37352F] outline-none">${cat.title}</span>
+                                    </div>
+                                    <div class="category-tools flex items-center gap-2">
+                                        <button onclick="openModal('${col.id}', '${cat.id}')" class="text-gray-300 hover:text-gray-900"><i data-lucide="plus-circle" class="w-4.5 h-4.5"></i></button>
+                                        <button onclick="requestRemoveCategory('${col.id}', '${cat.id}')" class="text-gray-200 hover:text-red-400 p-1"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                    </div>
+                                </div>
+                                <div class="task-list min-h-[10px]" data-col-id="${col.id}" data-cat-id="${cat.id}">
+                                    ${renderTasks(cat.tasks, col.id, cat.id)}
+                                </div>
+                            </div>`;
+                        }).join('')}
+                        <button onclick="addCategory('${col.id}')" class="w-full py-3 border-2 border-dashed border-gray-100 rounded-xl text-[10px] font-bold text-gray-300 hover:text-gray-500 hover:bg-white hover:border-gray-200 transition-all uppercase tracking-widest mb-10">
+                            + 新增卡片区块
+                        </button>
+                    </div>
+                `;
+                container.appendChild(colDiv);
+            });
+
+            initDraggable();
+            lucide.createIcons();
+        }
+
+        function renderTasks(tasks, colId, catId) {
+            return tasks.map(task => `
+                <div class="task-item group/task ${task.expanded ? 'is-expanded' : ''}" data-task-id="${task.id}">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-start gap-2 flex-grow min-w-0">
+                            <div onclick="toggleExpand('${task.id}')" class="expand-btn mt-1.5 flex-shrink-0 text-gray-300 hover:text-gray-600">
+                                <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                            </div>
+                            <div class="checkbox-custom mt-1 flex-shrink-0" onclick="toggleComplete('${task.id}')">
+                                <i data-lucide="check" class="w-3 h-3 text-transparent group-hover/task:text-blue-500/30"></i>
+                            </div>
+                            <div contenteditable="true" placeholder="任务内容..." onblur="updateTaskTitle('${task.id}', this.innerText)"
+                                 class="text-[14px] font-semibold leading-relaxed outline-none flex-grow text-[#37352F]">
+                                ${task.title}
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 ml-2 opacity-0 group-hover/task:opacity-100 transition-opacity">
+                            <button onclick="addSub('${task.id}')" class="text-gray-300 hover:text-blue-500"><i data-lucide="plus" class="w-3.5 h-3.5"></i></button>
+                            <button onclick="removeTask('${task.id}')" class="text-gray-200 hover:text-red-400"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                        </div>
+                    </div>
+                    <div class="collapsible-content">
+                        <div class="subtask-list py-2" data-parent-task-id="${task.id}">
+                            ${task.subtasks.map(sub => `
+                                <div class="flex items-center gap-2 group/sub py-1 cursor-grab active:cursor-grabbing" data-sub-id="${sub.id}">
+                                    <div class="w-3.5 h-3.5 border border-gray-200 rounded-sm flex items-center justify-center cursor-pointer ${sub.completed ? 'bg-gray-400 border-gray-400' : ''}" onclick="toggleSubDone('${task.id}', '${sub.id}')">
+                                        ${sub.completed ? '<i data-lucide="check" class="w-2.5 h-2.5 text-white"></i>' : ''}
+                                    </div>
+                                    <input type="text" value="${sub.title}" placeholder="子任务内容..." onblur="updateSubTitle('${task.id}', '${sub.id}', this.value)"
+                                           class="text-[12px] bg-transparent outline-none flex-grow ${sub.completed ? 'line-through text-gray-300' : 'text-gray-500 font-medium'}">
+                                    <button onclick="removeSub('${task.id}', '${sub.id}')" class="opacity-0 group-hover/sub:opacity-100 text-gray-200 hover:text-red-400"><i data-lucide="x" class="w-3 h-3"></i></button>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // 弹窗逻辑
+        let onConfirmOk = null;
+        function showConfirm(title, desc, onOk) {
+            document.getElementById('confirm-title').innerText = title;
+            document.getElementById('confirm-desc').innerText = desc;
+            document.getElementById('confirm-modal').classList.remove('hidden');
+            onConfirmOk = onOk;
+        }
+
+        document.getElementById('confirm-cancel').onclick = () => {
+            document.getElementById('confirm-modal').classList.add('hidden');
+            onConfirmOk = null;
+        };
+
+        document.getElementById('confirm-ok').onclick = () => {
+            if(onConfirmOk) onConfirmOk();
+            document.getElementById('confirm-modal').classList.add('hidden');
+        };
+
+        // 操作函数
+        function addNewColumn() {
+            const newId = 'col_' + Date.now();
+            state.columns.push({ id: newId, title: '新板面', categories: [] });
+            initBoard();
+            saveState();
+            setTimeout(() => {
+                const main = document.querySelector('main');
+                main.scrollTo({ left: main.scrollWidth, behavior: 'smooth' });
+                const spans = document.querySelectorAll(`[onblur*="updateColumnTitle('${newId}'"]`);
+                if(spans.length > 0) spans[0].focus();
+            }, 300);
+        }
+
+        function requestRemoveColumn(id) {
+            showConfirm("确认删除列", "删除此列将永久清除其中包含的所有区块和任务。", () => {
+                state.columns = state.columns.filter(c => c.id !== id);
+                initBoard();
+                saveState();
+            });
+        }
+
+        function requestRemoveCategory(colId, catId) {
+            showConfirm("确认删除区块", "确定要删除此区块吗？其中的所有任务都将丢失。", () => {
+                const col = findCol(colId);
+                if(col) {
+                    col.categories = col.categories.filter(c => c.id !== catId);
+                    initBoard();
+                    saveState();
+                }
+            });
+        }
+
+        function requestReset() {
+            showConfirm("重置应用", "这将清除所有的本地数据并恢复初始状态，确定吗？", () => {
+                localStorage.removeItem('kelly_v10_final');
+                location.reload();
+            });
+        }
+
+        function toggleComplete(tid) {
+            const info = findTaskInfo(tid);
+            if(!info) return;
+            const [task] = info.cat.tasks.splice(info.idx, 1);
+            task.completedAt = Date.now();
+            task.originColId = info.col.id;
+            task.originCatId = info.cat.id;
+            if(!state.archive) state.archive = [];
+            state.archive.push(task);
+            initBoard();
+            saveState();
+        }
+
+        function toggleArchive() {
+            const overlay = document.getElementById('archive-overlay');
+            const modal = document.getElementById('archive-modal');
+            const isHidden = modal.classList.contains('translate-x-full');
+            if(isHidden) { renderArchive(); overlay.classList.remove('hidden'); modal.classList.remove('translate-x-full'); }
+            else { overlay.classList.add('hidden'); modal.classList.add('translate-x-full'); }
+        }
+
+        function renderArchive() {
+            const list = document.getElementById('archive-list');
+            if(!state.archive || state.archive.length === 0) {
+                list.innerHTML = '<div class="py-20 text-center text-gray-300 text-xs font-bold uppercase tracking-widest">还没有已完成的纪录</div>';
+                return;
+            }
+            const sorted = [...state.archive].sort((a, b) => b.completedAt - a.completedAt);
+            list.innerHTML = sorted.map(task => {
+                const date = new Date(task.completedAt).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+                return `<div class="archive-item p-4 rounded-xl mb-2 flex flex-col gap-1">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-[#37352F] line-through opacity-50 text-wrap break-all">${task.title}</span>
+                        <button onclick="restoreFromArchive('${task.id}')" class="text-[10px] font-black text-blue-500 hover:text-blue-700 uppercase tracking-tighter">撤回</button>
+                    </div>
+                    <span class="text-[9px] font-bold text-gray-300 uppercase tracking-widest">${date}</span>
+                </div>`;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function restoreFromArchive(tid) {
+            const idx = state.archive.findIndex(t => t.id === tid);
+            if(idx === -1) return;
+            const [task] = state.archive.splice(idx, 1);
+            const toCat = findCat(task.originCatId) || (findCol(task.originColId)?.categories[0]);
+            if(toCat) { task.completedAt = null; toCat.tasks.push(task); }
+            else if(state.columns.length > 0 && state.columns[0].categories.length > 0) {
+                state.columns[0].categories[0].tasks.push(task);
+            }
+            renderArchive(); initBoard(); saveState();
+        }
+
+        // 数据保存与辅助
+        function updateColumnTitle(id, val) { const c = findCol(id); if(c) c.title = val; saveState(); }
+        function updateCatTitle(colId, catId, val) { const cat = findCat(catId); if(cat) cat.title = val; saveState(); }
+        function cycleTheme(colId, catId) { const cat = findCat(catId); if(cat) { cat.themeIdx = (cat.themeIdx + 1) % THEMES.length; initBoard(); } }
+        function addCategory(colId) { const col = findCol(colId); col.categories.push({ id: 'cat_'+Date.now(), title: '新领域', themeIdx: 3, tasks: [] }); initBoard(); }
+        function openModal(colId, catId) { currentCtx = { colId, catId }; document.getElementById('task-modal').classList.remove('hidden'); document.getElementById('modal-input').focus(); }
+        function closeModal() { document.getElementById('task-modal').classList.add('hidden'); document.getElementById('modal-input').innerText = ''; }
+        function saveTask() {
+            const val = document.getElementById('modal-input').innerText.trim();
+            if(!val) return closeModal();
+            const cat = findCat(currentCtx.catId);
+            cat.tasks.push({ id: 't_'+Date.now(), title: val, completed: false, expanded: true, subtasks: [] });
+            initBoard(); closeModal();
+        }
+        function toggleExpand(tid) { const t = findTask(tid); if(t) { t.expanded = !t.expanded; document.querySelector(`[data-task-id="${tid}"]`).classList.toggle('is-expanded'); saveState(); }}
+        function addSub(tid) { const t = findTask(tid); t.subtasks.push({ id: 's_'+Date.now(), title: '', completed: false }); t.expanded = true; initBoard(); }
+        function removeTask(tid) { const info = findTaskInfo(tid); if(info) info.cat.tasks.splice(info.idx, 1); initBoard(); }
+        function toggleSubDone(tid, sid) { const t = findTask(tid); const s = t.subtasks.find(x => x.id === sid); if(s) s.completed = !s.completed; initBoard(); }
+        function updateSubTitle(tid, sid, val) { const t = findTask(tid); const s = t.subtasks.find(x => x.id === sid); if(s) s.title = val; saveState(); }
+        function removeSub(tid, sid) { const t = findTask(tid); if(t) t.subtasks = t.subtasks.filter(x => x.id !== sid); initBoard(); }
+
+        function initDraggable() {
+            document.querySelectorAll('.category-list-area').forEach(el => {
+                new Sortable(el, { group: 'categories', animation: 250, handle: '.cursor-grab', onEnd: syncCatOrder });
+            });
+            document.querySelectorAll('.task-list').forEach(el => {
+                new Sortable(el, { group: 'tasks', animation: 150, onEnd: syncTaskOrder });
+            });
+            document.querySelectorAll('.subtask-list').forEach(el => {
+                new Sortable(el, { group: 'subtasks', animation: 150, onEnd: syncSubtaskOrder });
+            });
+        }
+
+        function syncCatOrder(evt) {
+            const fromCol = findCol(evt.from.dataset.colId);
+            const toCol = findCol(evt.to.dataset.colId);
+            const [item] = fromCol.categories.splice(evt.oldIndex, 1);
+            toCol.categories.splice(evt.newIndex, 0, item);
+            saveState();
+        }
+
+        function syncTaskOrder(evt) {
+            const fromCat = findCat(evt.from.dataset.catId);
+            const toCat = findCat(evt.to.dataset.catId);
+            const [item] = fromCat.tasks.splice(evt.oldIndex, 1);
+            toCat.tasks.splice(evt.newIndex, 0, item);
+            saveState();
+        }
+
+        function syncSubtaskOrder(evt) {
+            const t = findTask(evt.from.dataset.parentTaskId);
+            const [item] = t.subtasks.splice(evt.oldIndex, 1);
+            t.subtasks.splice(evt.newIndex, 0, item);
+            saveState();
+        }
+
+        function findCol(id) { return state.columns.find(c => c.id === id); }
+        function findCat(id) { for(let col of state.columns) { let cat = col.categories.find(c => c.id === id); if(cat) return cat; } return null; }
+        function findTask(id) { for(let col of state.columns) { for(let cat of col.categories) { let task = cat.tasks.find(t => t.id === id); if(task) return task; } } return null; }
+        function findTaskInfo(id) {
+            for(let col of state.columns) {
+                for(let cat of col.categories) {
+                    let idx = cat.tasks.findIndex(t => t.id === id);
+                    if(idx !== -1) return { col, cat, idx };
+                }
+            }
+            return null;
+        }
+        function countTasks(col) { return col.categories.reduce((acc, cat) => acc + cat.tasks.length, 0); }
+        function updateTaskTitle(tid, val) { const t = findTask(tid); if(t) t.title = val; saveState(); }
+
+        function saveState() {
+            state.title = document.getElementById('main-title').innerText;
+            state.subtitle = document.getElementById('board-subtitle').innerText;
+            localStorage.setItem('kelly_v10_final', JSON.stringify(state));
+            const status = document.getElementById('save-status');
+            status.style.opacity = '1'; setTimeout(() => status.style.opacity = '0', 1000);
+        }
+
+        window.onload = initBoard;
+    </script>
+</body>
+</html>
